@@ -1,5 +1,7 @@
 # cj.studio.osm.dnet
 
+中文 · [English](README.en.md)
+
 **Version 0.1** · 自显论工程：事件驱动神经场计算基底（dnet）。
 
 本仓将 `net_red3` 网络档迁移到 C 事件驱动计算内核，保留 Python 接口、参考模型和历代内核。目标是降低神经场实验计算成本，而非宣称已实现自显回路或感知经验。

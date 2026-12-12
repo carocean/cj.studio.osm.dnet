@@ -1,5 +1,7 @@
 # 架构与接口
 
+中文 · [English](ARCHITECTURE.en.md)
+
 ## 计算分层
 
 `vis.py` 构造网络和环境输入；`net_red3.py` 提供 Python 参考状态与步进；`dnet.py` 通过 ctypes 绑定 NumPy 数组、建立出连接 CSR 和延时队列，并调用 `dnet.c`。C 端将线性 AMPA/NMDA/GABA 电导按后元聚合（GA/GNr/GNd/GG），逐连接慢变量 x、wI、wX、wF、wC 惰性补算。神经元采用 AdEx + SK；保留 GABA_B、TM 抑减及力迹门、欲门、毛塞等机制。事件驱动不意味着取消固定步长：细胞状态仍按步推进。

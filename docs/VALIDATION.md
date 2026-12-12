@@ -1,5 +1,7 @@
 # 验证与限制
 
+中文 · [English](VALIDATION.en.md)
+
 原始说明报告：核每步约 0.144 ms；联合场每仿真秒约需 5.7 秒墙钟（旧 C 约 100 秒、Python 约 200 秒）。这是历史报告，并非本次独立基准。原始说明记录 v1–v3 逐步等价核对；不能据此断言 v6 所有配置均严格等价。快速浮点优化也不保证逐位一致。
 
 当前仅支持 `n.plastic=False`，不包含完整 spine Ca/GB 可塑性。Engine 明确拒绝 lmod、rfb、xagate、reres、iapass、ssa、het、非零 ip、wIF 等配置；irule 仅支持 bound/flow，pgate 仅支持 gmaxp 支路。默认 Python 参考模型初始化依赖三份未随包提供的标定文件。原文件保留，未改变科学方程。

@@ -1,5 +1,7 @@
 # Changelog
 
+中文 · [English](CHANGELOG.en.md)
+
 ## 0.1 — 2026-12-11
 
 - 首次仓库整理，现行 dnet.c 对应研发 v6 修孔相对式。
