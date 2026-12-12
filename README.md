@@ -6,6 +6,24 @@ English · [简体中文](README.zh-CN.md)
 
 This repository ports the `net_red3` network model to an event-driven C kernel and retains the Python interface, reference model, and historical kernels. Its scope is to reduce the computational cost of neural-field experiments. Self-manifesting circuits and perceptual experience lie outside the results established by this release.
 
+## Performance and engineering significance
+
+Historical combined-field benchmark (see [original notes](README.original.md)):
+
+| Backend | Wall-clock time per simulated second | Speed relative to Python |
+| --- | ---: | ---: |
+| Python reference (`net_red3`) | ~200 s | 1× |
+| Earlier fixed-step C (`cnet`) | ~100 s | ~2× |
+| Event-driven C (`dnet`) | ~5.7 s | ~35.1× |
+
+**dnet is approximately 35.1× faster than Python and 17.5× faster than the earlier C backend**, corresponding to wall-clock reductions of approximately 97.15% and 94.3%, respectively. The original notes also report 0.144 ms per kernel step; this is a separate kernel-level measurement, not the end-to-end field timing. The speedup ratios are calculated from the approximate combined-field timings.
+
+The main optimizations are postsynaptic aggregation of linear conductance kernels (GA/GNr/GNd/GG), lazy closed-form updates of per-connection slow variables (x, wI, wX, wF, wC), and vectorized cellular loops. Python draws noise in the original sequence. The engine retains fixed-step cellular integration while using event-driven synaptic computation.
+
+For a projected 60 simulated seconds at these rates, Python would take about 3 h 20 min, earlier C 1 h 40 min, and dnet 5 min 42 s. These are linear extrapolations, not additional benchmarks. This reduction can make repeated neural-field experiments much more practical.
+
+**Validation boundary:** these are historical measurements, not independently reproduced 0.1 benchmarks; hardware, field size and detailed benchmark protocol are not specified in the original notes. The current backend supports only `plastic=False`; the speedup does not establish performance or equivalence for full plasticity or autonomous circuit learning. See [validation and limitations](docs/VALIDATION.md).
+
 ## Quick start
 
 On Linux with GCC, Make, and Python 3, run the following commands from the repository root:
