@@ -1,17 +1,33 @@
-# 架构与接口
+# Architecture and interfaces
 
-中文 · [English](ARCHITECTURE.en.md)
+English · [简体中文](ARCHITECTURE.zh-CN.md)
 
-## 计算分层
+## Simulation layers
 
-`vis.py` 构造网络和环境输入；`net_red3.py` 提供 Python 参考状态与步进；`dnet.py` 通过 ctypes 绑定 NumPy 数组、建立出连接 CSR 和延时队列，并调用 `dnet.c`。C 端将线性 AMPA/NMDA/GABA 电导按后元聚合（GA/GNr/GNd/GG），逐连接慢变量 x、wI、wX、wF、wC 惰性补算。神经元采用 AdEx + SK；保留 GABA_B、TM 抑减及力迹门、欲门、毛塞等机制。事件驱动不意味着取消固定步长：细胞状态仍按步推进。
+`vis.py` builds the network and provides environmental input. `net_red3.py` defines the Python reference state and stepping logic. `dnet.py` binds NumPy arrays through ctypes, builds the outgoing connectivity in compressed sparse row (CSR) format and the delay queue, and calls `dnet.c`.
 
-## 接口
+The C kernel aggregates linear AMPA, NMDA, and GABA conductances by postsynaptic neuron (GA, GNr, GNd, and GG). It updates the per-connection slow variables x, wI, wX, wF, and wC lazily. Neurons use an AdEx + SK model. The kernel retains GABA_B, Tsodyks–Markram depression, and mechanisms named 力迹门, 欲门, and 毛塞 in the development notes. The event-driven kernel still advances cellular state on a fixed 0.05 ms time step.
 
-- `vis.build(seed, ...) -> (n,S)`：构造网络与场描述。`plast` 控制部分流经机制，与底层 `n.plastic` 并非同一开关。
-- `dnet.run(n,S,T,noise,inp=None,sigma=1.5,mu=0.3,chunk=200)`：在原状态上继续推进 T 毫秒，返回 n；noise 为 NumPy Generator，inp 可为数组或时间函数。
-- `DNET=1` 选择事件驱动；`CNET=1` 选择旧 C 内核；两者均未设置时走 Python 参考。代码检查的是变量是否非空，因此禁用时应 unset，而不是设为 0。
-- `DNOISE=1` 选择 C 内生噪声；默认 Python 抽样，便于参考对照。C 噪声不承诺与 NumPy 随机序列相同。
-- `append.py` 提供网络接长辅助；`adex.py` 为单元模型；历史 C 内核 `dnet_v1.c` 至 `dnet_v6.c` 仅供追溯，默认构建 `dnet.c`。
+## Neuron types
 
-C 与 Python 的结构体布局由源码 typedef 解析产生；需保持源文件与动态库一致。请从源码重新编译，不使用跨机器复制的二进制。
+All three types share the AdEx + SK-like cell equations. The project uses *trivial* for the base neuron type and *non-trivial* for the two derived types.
+
+| Type | Defining property | Implementation in the default field |
+| --- | --- | --- |
+| Basic neuron (trivial) | Input-driven firing with excitatory output and no autonomous pacemaking | Sensory `E` and excitatory field `B`; glutamatergic output |
+| Pacemaker (non-trivial) | Provides source activity through intrinsic drive | `A`; glutamatergic output with intrinsic current controlled by `GP` or `GPA` when `src` is enabled |
+| Inhibitory neuron (non-trivial) | Produces inhibition through GABAergic transmission | `D`; GABA output with fast inhibition and GABA_B on selected connections |
+
+The default `vis.build` configuration instantiates four populations from these three types. `E` and `B` use the same basic neuron and differ in inputs and connectivity. A population added by an optional field configuration can reuse the same cellular dynamics.
+
+## Interfaces
+
+- `vis.run(n, S, T, noise, inp=None, sigma=1.5, mu=0.3)` dispatches to the selected backend. Read the updated state from `n` for all backends.
+- `vis.build(seed, ...) -> (n, S)` constructs the network and field description. The `plast` argument controls parts of the flow mechanism independently of the underlying `n.plastic` flag.
+- `dnet.run(n, S, T, noise, inp=None, sigma=1.5, mu=0.3, chunk=200)` advances the existing state by T milliseconds and returns n. Pass a NumPy Generator as `noise` and an array or time-dependent function as `inp`.
+- `DNET=1` selects the event-driven C kernel. `CNET=1` selects the earlier C kernel. With both variables unset, the Python reference is used. If both are set, `DNET` takes precedence. The code treats any nonempty value as enabled, including `0`.
+- `DNOISE=1` enables noise generation in C. The default samples noise in Python to support reference comparisons. The C generator has no guarantee of reproducing NumPy's random sequence.
+- `adex.run(p, I, T=300., dt=0.05, Iext=None)` runs the single-neuron model over one or more input currents and returns spike-time arrays. Supply the fitted parameters listed in `adex.NAMES`.
+- `append.py` provides network extension helpers. `adex.py` defines the single-neuron model. The historical kernels `dnet_v1.c` through `dnet_v6.c` are retained for reference. The default build uses `dnet.c`.
+
+The Python bindings derive C structure layouts from the source typedefs. Build the shared library from the matching source on the target machine.

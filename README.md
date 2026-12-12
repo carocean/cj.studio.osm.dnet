@@ -1,14 +1,14 @@
 # cj.studio.osm.dnet
 
-中文 · [English](README.en.md)
+English · [简体中文](README.zh-CN.md)
 
-**Version 0.1** · 自显论工程：事件驱动神经场计算基底（dnet）。
+**Version 0.1** · An event-driven neural-field simulation engine for the Self-Manifestation project.
 
-本仓将 `net_red3` 网络档迁移到 C 事件驱动计算内核，保留 Python 接口、参考模型和历代内核。目标是降低神经场实验计算成本，而非宣称已实现自显回路或感知经验。
+This repository ports the `net_red3` network model to an event-driven C kernel and retains the Python interface, reference model, and historical kernels. Its scope is to reduce the computational cost of neural-field experiments. Self-manifesting circuits and perceptual experience lie outside the results established by this release.
 
-## 快速开始 / Quick start
+## Quick start
 
-Linux、GCC、Python 3、NumPy、SciPy；在仓库根目录执行：
+On Linux with GCC, Make, and Python 3, run the following commands from the repository root:
 
 ```sh
 python -m pip install -r requirements.txt
@@ -16,26 +16,41 @@ make
 make check
 ```
 
-`make check` 验证编译和 Python 动态库加载，不验证完整神经场。完整场运行前必须从原实验取得 `adex_fit.json`、`gb_fit_net.json`、`ipsp_cal.json`，置于仓库根目录。原始交付未包含这三份文件；不得以虚构参数代替。
+`make check` builds the C libraries and checks that Python can load them. A full-field run requires three calibration files from the original experiments in the repository root: `adex_fit.json`, `gb_fit_net.json`, and `ipsp_cal.json`. Use the original calibration data for reproducible runs.
 
 ```python
 import os
 import numpy as np
 import vis
+
 os.environ['DNET'] = '1'
 n, S = vis.build(seed=1)
 vis.run(n, S, 100.0, np.random.default_rng(2))
 ```
 
-时间单位为毫秒，默认步长 0.05 ms。上述完整场示例须补齐标定文件后运行，未在此次发布中验证。
+Run this example from the repository root so the calibration files resolve. Inspect `n.spikes` for pairs of spike time and neuron index. Time is measured in milliseconds. The default integration step is 0.05 ms. The full-field example requires those calibration files and was not verified as part of this release.
 
-## 文档
+## What is in this repository
 
-- [架构与接口](docs/ARCHITECTURE.md)
-- [验证与限制](docs/VALIDATION.md)
-- [版本历史](CHANGELOG.md)
-- [原始研发说明](README.original.md)
+| Component | Files | Role |
+| --- | --- | --- |
+| Event-driven backend | `dnet.c`, `dnet.py` | Active C kernel and Python binding |
+| Reference and earlier backends | `net_red3.py`, `cnet.c`, `cnet.py` | Python reference and earlier fixed-step C port |
+| Single-neuron model | `adex.py` | Shared AdEx + SK-like cellular dynamics |
+| Field builder and helpers | `vis.py`, `append.py` | Network construction, backend selection, and network extension |
+| Calibration files included | `epsp_cal.json`, `ca_fit2.json` | Excitatory postsynaptic potential and calcium calibration |
+| Build and version files | `Makefile`, `requirements.txt`, `VERSION` | Shared-library build, Python dependencies, and version number |
+| Historical source | `dnet_v1.c`–`dnet_v6.c` | Archived kernel revisions |
+
+The project defines **one basic (trivial) neuron type and two derived (non-trivial) types**. The basic neuron has excitatory output and no autonomous pacemaking. A pacemaker supplies source activity through intrinsic drive. An inhibitory neuron uses GABAergic transmission. See [Architecture and interfaces](docs/ARCHITECTURE.md#neuron-types) for how those types are represented in code.
+
+## Documentation
+
+- [Architecture and interfaces](docs/ARCHITECTURE.md)
+- [Validation and limitations](docs/VALIDATION.md)
+- [Changelog](CHANGELOG.md)
+- [Original development notes, English translation](README.original.en.md)
 
 ## License
 
-公开源码不等于授予开源许可；许可证由作者确认，本次未擅自指定。
+The source is publicly visible. The repository currently provides no license grant. The author retains the decision on licensing.

@@ -1,5 +1,7 @@
 # 事件驱动基底 dnet（留档，2026-12-11 21:10）
 
+[English translation](README.original.en.md) · 中文原稿
+
 与 net_red3（网络档：AdEx+SK、逐连接 AMPA/NMDA/GABA 核、GABA_B、TM 抑减、流经加深 wX、快层 wF、浅痕 wC、力迹门/欲门/毛塞）同一模型之事件驱动写法。
 
 - dnet.c：C 核。每后元聚合电导 GA/GNr/GNd/GG（线性核，数学全同）；逐连接慢量（x、wI、wX、wF、wC）惰性闭式补算；向量化细胞循环。

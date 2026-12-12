@@ -1,9 +1,9 @@
-# 验证与限制
+# Validation and limitations
 
-中文 · [English](VALIDATION.en.md)
+English · [简体中文](VALIDATION.zh-CN.md)
 
-原始说明报告：核每步约 0.144 ms；联合场每仿真秒约需 5.7 秒墙钟（旧 C 约 100 秒、Python 约 200 秒）。这是历史报告，并非本次独立基准。原始说明记录 v1–v3 逐步等价核对；不能据此断言 v6 所有配置均严格等价。快速浮点优化也不保证逐位一致。
+The original development notes report approximately 0.144 ms per kernel step and 5.7 s of wall-clock time per simulated second for the combined field, compared with about 100 s for the earlier C kernel and 200 s for Python. These are historical measurements. This release did not independently reproduce them. The notes also report step-by-step equivalence checks for v1–v3. Their scope does not establish strict equivalence across all v6 configurations. Fast floating-point optimizations can also prevent bitwise agreement.
 
-当前仅支持 `n.plastic=False`，不包含完整 spine Ca/GB 可塑性。Engine 明确拒绝 lmod、rfb、xagate、reres、iapass、ssa、het、非零 ip、wIF 等配置；irule 仅支持 bound/flow，pgate 仅支持 gmaxp 支路。默认 Python 参考模型初始化依赖三份未随包提供的标定文件。原文件保留，未改变科学方程。
+The current kernel supports `n.plastic=False` only. It omits full spine Ca/GB plasticity. The engine rejects configurations using `lmod`, `rfb`, `xagate`, `reres`, `iapass`, `ssa`, `het`, nonzero `ip`, and `wIF`. The `irule` setting supports only `bound` and `flow`, while `pgate` supports only the `gmaxp` path. The default Python model requires three calibration files omitted from the source package. This release retains the original files and scientific equations.
 
-建议后续取得真实标定文件后，固定网络、输入、随机种子与步长，逐步比较膜电位、脉冲、慢变量及门控轨迹；覆盖分块续跑、网络接长、各门控组合，并单独测量性能和内存。源码检查不等于实验通过。
+With the original calibration files, fix the network, input, random seed, and time step. Compare membrane potentials, spikes, slow variables, and gating trajectories step by step. Cover continuation across chunks, network extension, and the supported gate combinations. Measure performance and memory separately. The build and import checks cover software integration. Full-field behavior requires a separate experiment.
