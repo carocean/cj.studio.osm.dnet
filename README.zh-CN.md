@@ -2,7 +2,7 @@
 
 [English](README.md) · 简体中文
 
-**版本 0.1** · 自显论工程：事件驱动神经场计算基底（dnet）。
+**版本 0.2（c37）** · 自显论工程：事件驱动神经场计算基底（dnet）。
 
 本仓将 `net_red3` 网络档迁移到 C 事件驱动计算内核，保留 Python 接口、参考模型和历代内核。目标是降低神经场实验计算成本，而非宣称已实现自显回路或感知经验。
 
@@ -24,9 +24,11 @@
 
 **验证边界：**以上为原始历史实测，0.1 发布未独立复测；原始说明未列出硬件、场规模及完整基准协议。现行内核仅支持 `plastic=False`，不能将上述加速或等价性直接推广至完整可塑性及自主成律实验。详见[验证与限制](docs/VALIDATION.zh-CN.md)。
 
+c37 升级包报告，在另一组 cjm2-v26 快照上提速约 **1.45 倍**，脉冲哈希与权重总和一致。工作负载、编译要求及复验命令见 [c37 技术说明](docs/C37.zh-CN.md)。
+
 ## 快速开始 / Quick start
 
-Linux、GCC、Make、Python 3、NumPy、SciPy；在仓库根目录执行：
+x86-64 Linux、GCC 9+、带 libmvec 的 glibc、Make、Python 3、NumPy、SciPy；在仓库根目录执行：
 
 ```sh
 python -m pip install -r requirements.txt

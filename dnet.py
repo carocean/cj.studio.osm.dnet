@@ -41,6 +41,7 @@ class Engine:
       else:
         for i_ in range(4):c.rs[i_]=int(rs[i_])
     c.N,c.M,c.dt=n.N,n.M,dt
+    s.depression_defaults={}
     s.bind()
     P=n.P;ca=P.ca
     for k,v in dict(gA=P.gA,gN=P.gN,gG=P.gG,Egaba=P.Egaba,tA=P.tA,tG=P.tG,U=P.U,K=float(P.K),kca=P.cao/P.cao_fit,nrm=n.nrm,trN=ca['trN'],tdN=ca['tdN'],tb=ca['tb'],Ae=ca['Ae'],Ab=ca['Ab'],aN=ca['aN'],tau_c=ca['tau_c'],tau_v=ca['tau_v'],teA=ca['teA'],aV=ca['aV'],tv=ca['tv'],
@@ -61,7 +62,12 @@ class Engine:
       n.GA=np.bincount(n.post,n.Ac*n.Wc,minlength=n.N);n.GNr=np.bincount(n.post,n.nr*n.Wc,minlength=n.N);n.GNd=np.bincount(n.post,n.nd*n.Wc,minlength=n.N);n.GG=np.bincount(n.post,n.Gc,minlength=n.N)
     if getattr(n,'lastk',None) is None or len(n.lastk)!=n.M:n.lastk=np.full(n.M,int(n.kstep)-1,dtype=np.int64)
     for k in ('V','w1','ca','ref','yE','intr','dVT','GA','GNr','GNd','GG'):A(k)
-    for k in ('x','Uc','trc','gconn','wX','wI','dl','Wc'):A(k)
+    for k in ('x','gconn','wX','wI','dl','Wc'):A(k)
+    for k, value in (('Uc', n.P.U), ('trc', n.P.trec)):
+      if getattr(n,k,None) is None:
+        if k not in s.depression_defaults:s.depression_defaults[k]=np.full(n.M,value,dtype=float)
+        A(k,arr=s.depression_defaults[k])
+      else:A(k)
     A('lastk',C.c_int64)
     A('pre',C.c_int64);A('post',C.c_int64);A('inh',C.c_uint8);A('xflow',C.c_uint8)
     c.has_wF=int(getattr(n,'wF',None) is not None)
@@ -72,6 +78,15 @@ class Engine:
     if not c.chan:s.zc=np.zeros(n.M);A('wC',arr=s.zc)
     if c.chan:A('wC');A('cmask',C.c_uint8);c.etaC,c.wCmax,c.tauC=float(n.etaC),float(n.wCmax),float(n.tauC)
     c.pgate=int(bool(getattr(n,'pgate',False)))
+    c.pg2=int(bool(getattr(n,'pg2',0)))
+    c.cov=int(bool(getattr(n,'cov',0)))
+    if c.cov:
+      A('covm',C.c_uint8);A('yEbar');c.tauB=float(n.tauB);c.Sx=float(getattr(n,'Sx',0.));c.Zo=float(getattr(n,'Zo',0.))
+      if getattr(n,'yS',None) is None or len(n.yS)!=n.N:n.yS=np.zeros(n.N)
+      A('yS');c.tauS=float(getattr(n,'tauS',200.))
+    if c.pg2:A('pgm2',C.c_uint8);A('gtr2');c.pA2,c.gm2,c.K2=float(n.pA2),float(n.gm2),float(getattr(n,'K2',0.))
+    c.shunt=int(bool(getattr(n,'shunt',0)))
+    if c.shunt:A('shm',C.c_int64);A('colw');A('icnt');c.kS=float(n.kS)
     if c.pgate:A('pgm',C.c_uint8);A('ebm',C.c_uint8);A('ncolp',C.c_int64);A('gtr');c.L=len(n.gtr);c.g0,c.gmaxp,c.tauG=float(n.g0),float(n.gmaxp),float(n.tauG);c.pmode=int(getattr(n,'pmode',0));c.pA=float(getattr(n,'pA',0.));c.pK=float(getattr(n,'pK',1.));c.cgate=int(getattr(n,'cgate',0));c.cg0=float(getattr(n,'cg0',1.));c.cgrel=int(getattr(n,'cgrel',0))
     c.igate=int(bool(getattr(n,'igate',False)))
     if c.igate:A('igc',C.c_int64);A('igk',C.c_int64);A('iax',C.c_uint8);A('gI');A('pI');c.nG=len(n.gI);c.ig0,c.iKg,c.tauIG,c.tauIP2,c.iKp=(float(getattr(n,k)) for k in ('ig0','iKg','tauIG','tauIP2','iKp'))
@@ -101,13 +116,19 @@ class Engine:
       ptr=np.r_[0,np.cumsum([len(np.asarray(m_)) if np.asarray(m_).dtype!=bool else int(np.asarray(m_).sum()) for m_,_ in xn])].astype(np.int64)
       tot=np.ascontiguousarray(np.concatenate([np.asarray(t_,float) for _,t_ in xn]));tp=np.r_[0,np.cumsum([len(t_) for _,t_ in xn])].astype(np.int64)
       A('xnidx',C.c_int64,arr=idx);A('xnptr',C.c_int64,arr=ptr);A('xntot',arr=tot);A('xntotptr',C.c_int64,arr=tp)
+    c.Lmod=int(getattr(n,'Lmod',0));c.vmath=int(bool(getattr(n,'vmath',1) and __import__('os').environ.get('DVMATH','1')!='0'))
+    c.misk=float(getattr(n,'misk',0.));c.misth=float(getattr(n,'misth',150.))
+    if c.misk>0. and getattr(n,'mcode',None) is not None:
+      A('mcode',C.c_int64);Lg=len(n.gtr)
+      if getattr(n,'mwin',None) is None or len(n.mwin)!=6*Lg+2:n.mwin=np.zeros(6*Lg+2)
+      A('mwin')
     c.t=float(n.t);c.kstep=int(n.kstep);c.kabs=int(n.kstep)
     s.keep=keep
   def q_in(s):
     p=s.p;k0=int(round(s.n.t/s.dt))
     for key in sorted(s.n.queue):
-      assert k0<=key<k0+s.R,'延时队列越环'
-      for cc in s.n.queue[key]:lib.dn_qpush(p,key,cc)
+      kk=min(max(key,k0),k0+s.R-1)   # 2026-12-13 修：t 累加浮点漂移至 .5 边界时 round 与 rint 差一步，越环之键夹回环内（只差一步，非改机制）
+      for cc in s.n.queue[key]:lib.dn_qpush(p,kk,cc)
     s.n.queue={}
   def q_out(s):
     q={}

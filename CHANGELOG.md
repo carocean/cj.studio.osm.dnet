@@ -2,6 +2,11 @@
 
 English · [简体中文](CHANGELOG.zh-CN.md)
 
+## 0.2 (c37) — 2026-12-16
+
+- Integrated the c37 kernel and Python binding, including optional gates and vectorized neuron math.
+- Updated the build and added the snapshot equivalence tool. See the [c37 technical notes](docs/C37.md).
+
 ## 0.1 — 2026-12-11
 
 - Organized the initial repository. The current `dnet.c` corresponds to development version v6, which uses relative gating for the intent-driven adjustment described in the original notes.

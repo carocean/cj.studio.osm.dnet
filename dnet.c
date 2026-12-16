@@ -1,3 +1,6 @@
+#ifndef KSOL
+#define KSOL 40.
+#endif
 /* dnet.c —— 网络档之事件驱动写法（2026-12-11，作者 06:44 令"全面换档，直接开写"）。
    与 net_red3.Net.step 同一模型、同一方程：
    · 突触电流核（AMPA Ac、NMDA nr/nd、GABA_A Gc）皆线性衰减，在同一后元上合并为总量 GA、GNr、GNd、GG 再衰减——数学上全同；
@@ -22,11 +25,14 @@ typedef struct{
   I64 *pre,*post;double *x,*Uc,*trc,*gconn,*wX,*wF,*wC,*wI,*dl,*Wc;I64 *lastk;
   uint8_t *inh,*xflow,*xmod,*fmask,*cmask,*pgm,*ebm,*iax;
   int pgate,pmode,cgate,cgrel;I64 *ncolp;double *gtr,g0,gmaxp,tauG,pA,pK,cg0;
+  int pg2;uint8_t *pgm2;double *gtr2,pA2,gm2,K2;
+  int cov;uint8_t *covm;double *yEbar,tauB,Sx,Zo,*yS,tauS;
   int igate;I64 *igc,*igk;double *gI,*pI,ig0,iKg,tauIG,tauIP2,iKp;
   int rgate;uint8_t *rgm;I64 *rgc;double *rT,rKr,tauRT;
   I64 *gbi,*gbpos;uint8_t *gbm;double *Rb,*Gb,*gbg;
   int has_modsrc,has_msheet,has_xmod;uint8_t *srcmark;double srclen;I64 *msheet;double *modv;uint8_t *sheetmark;double *sheetlen;
   int chan;double etaC,wCmax,tauC;
+  int shunt;double kS;I64 *shm;double *colw,*icnt;
   int gate;double etaX,thX,wXmax,tauX;int has_em;double *etaXm,*tauXv;int has_im;double *etaIm,*tauIv;
   int has_wF,fbound;double etaFF,wFmax,kdF,tauFF,Vlo,thI;
   int irule;int istdp;double etaF,wImax,kdI,tauF;
@@ -39,7 +45,14 @@ typedef struct{
   double *scale,*rel,*Isyn,*tmp,*tmp2,*tmp3;I64 *outbuf;int outcap;
   /* 噪声：外给（逐步缓冲）或内生 */
   int noise_c;double mu,sigma;uint64_t rs[4];int Nb;
+  /* 12-16 c34 失配推瞩（33⁵）：B/aB 近 100 ms 三列和峰皆 ≥misth 时 m=min(|峰差|,10)/10，每 20 ms gI[1]+=misk·m；mcode：B→列、aB→L/2+列、余 −1；mwin：5 行环＋当行＋[pos,tacc] */
+  double misk,misth;I64 *mcode;double *mwin;
+  int Lmod;
+  int vmath;   /* 12-16 c37 神经元超越函数向量化（缺省 1＝向量化，0＝逐元标量） */   /* 12-16 c36 模态段长（列门 gtr/gtr2 按模态分段；缺省 0＝L/2，即视听二段；触入则 40×3） */
 } Net;
+/* 12-15 c29 权重压制：学得校线之积迹乘意向门。igc>=0 正门 w=((2·份额−1)⁺)²；igc<=-2 反门 1-w（q=-igc-2）；-1 无门。只用于 pgm>=200 与 pgm2>=2 */
+static inline double igf(Net*s,I64 c){if(!s->igate)return 1.;I64 g=s->igc[c];if(g==-1)return 1.;I64 q=g>=0?g:(-g-2);double t=s->gI[0]+s->gI[1];double w=t>1e-9?(2.*s->gI[q]/t-1.)/0.6:0.;   /* c29c：门陡，份额 ≥0.8 即全 */if(w<0.)w=0.;if(w>1.)w=1.;w=w*w;return g>=0?w:(1.-w);}   /* 两维意向份额：本维份额过半之余量²（瞩在本维之度） */
+
 static void qpush(Net*s,I64 key,I64 c){int r=(int)(((key%s->R)+s->R)%s->R);
   if(s->qn[r]==0)s->qkey[r]=key;
   if(s->qn[r]>=s->qcap[r]){s->qcap[r]=s->qcap[r]?2*s->qcap[r]:64;s->qb[r]=realloc(s->qb[r],sizeof(I64)*s->qcap[r]);}
@@ -70,6 +83,7 @@ static inline void catchup(Net*s,I64 c,I64 k){
   s->lastk[c]=k;}
 void dn_catchall(Net*s){for(I64 c=0;c<s->M;c++)catchup(s,c,s->kabs-1);}
 int dn_ftz=1;
+void dn_vm(int N,const double*V,const double*dVT,const double*ca,double VT,double DT,double nh,double*Bn,double*EX,double*CA);
 /* 跑 nstep 步；Iext：nstep×N 之外入（noise_c=0 时含噪声；=1 时只含 inp，噪声内生） */
 int dn_run(Net*s,int nstep,const double*Iext){
   unsigned int csr0=_mm_getcsr();if(dn_ftz)_mm_setcsr(csr0|0x8040);
@@ -79,6 +93,7 @@ int dn_run(Net*s,int nstep,const double*Iext){
   double*Iin=s->tmp;
   for(int st=0;st<nstep;st++){
     const double*I=Iext+(size_t)st*N;double t=s->t;I64 k=s->kabs;
+    if(s->shunt){const double eC=exp(-dt/s->tauC);for(int q=0;q<s->L;q++)s->colw[q]*=eC;}
     I64 key=(I64)rint(t/dt);int r=(int)(((key%s->R)+s->R)%s->R);
     if(s->qn[r]>0 && s->qkey[r]==key){
       int nm=s->qn[r];I64*m=s->qb[r];double*scale=s->scale,*rel=s->rel;
@@ -87,18 +102,25 @@ int dn_run(Net*s,int nstep,const double*Iext){
       for(int a=0;a<nm;a++){I64 c=m[a];s->x[c]-=rel[a];}
       for(int a=0;a<nm;a++){I64 c=m[a];scale[a]=rel[a]/s->Uc[c]*s->gconn[c]*(s->wX[c]+s->wF[c]);}
       if(s->chan)for(int a=0;a<nm;a++){I64 c=m[a];if(s->cmask[c])scale[a]=scale[a]*(1.+s->wC[c]);}
+      if(s->shunt)for(int a=0;a<nm;a++){I64 c=m[a];I64 q=s->shm[c];if(q>=0)scale[a]=scale[a]/(1.+s->kS*s->colw[q]);}   /* 让流（2026-12-14）：流至靶，渠合则入渠不溢——e→溢之效随本位靶上浅痕之深而减 */
       if(s->pgate){
-        for(int a=0;a<nm;a++){I64 c=m[a];if(s->pgm[c])s->gtr[s->ncolp[s->post[c]]]+=1.;}
+        for(int a=0;a<nm;a++){I64 c=m[a];if(s->pgm[c]){if(s->pgm[c]>=200){double u=s->wX[c]-1.;if(u>0)s->gtr[s->ncolp[s->post[c]]]+=u*(double)(s->pgm[c]-199)*igf(s,c);}else s->gtr[s->ncolp[s->post[c]]]+=(double)s->pgm[c];}   /* 12-14：pgm 兼为积迹之重（原皆 1，义不变） */}
+        if(s->pg2)for(int a=0;a<nm;a++){I64 c=m[a];if(s->pgm2[c]==1)s->gtr2[s->ncolp[s->post[c]]]+=1.;else if(s->pgm2[c]>=2){double u=s->wX[c]-1.;if(u>0)s->gtr2[s->ncolp[s->post[c]]]+=u*(double)(s->pgm2[c]-1)*igf(s,c);}}   /* 12-14：pgm2=2 为校线——积迹以流经加深之增量（wX−1），习得空间映射 */
+        if(s->pgate)for(int a=0;a<nm;a++){I64 c=m[a];if(s->ebm[c]==2){I64 q=s->ncolp[s->pre[c]];int h=s->Lmod>0?s->Lmod:s->L/2;int q0=(q/h)*h;double gm=0.,ga=0.;for(int r=q0;r<q0+h;r++){if(s->gtr[r]>gm)gm=s->gtr[r];ga+=s->gtr[r];}ga/=h;double f=0.;if(gm>1e-9){double rr=s->gtr[q]/gm;double pk=(gm-ga)/gm;f=(1.-rr)*(1.-rr)*pk*pk;}scale[a]=scale[a]*f;}}   /* 12-15 c33 失配线：前元所在列之门迹反门（门内之活不传，门外者传；乘 (1−本列门/最大门)²·峰度²（峰度＝(最大−均)/最大）——门平则无视基开门、无失配可言）——书「追其所差以求其不差」 */
         int any=0;for(int a=0;a<nm;a++)if(s->ebm[m[a]]){any=1;break;}
-        if(any&&s->pmode==1){for(int a=0;a<nm;a++){I64 c=m[a];if(s->ebm[c]){double z=s->gtr[s->ncolp[s->post[c]]]/s->pK;if(z>1.)z=1.;scale[a]=scale[a]*(1.+s->pA*pow(z,s->gmaxp));}}}   /* 毛塞绝对式（2026-12-11 17:50）：意向在等——维到之道放大其 e→b，至多 1+pA */
+        if(any&&s->pmode==1){for(int a=0;a<nm;a++){I64 c=m[a];if(s->ebm[c]==1){double z=s->gtr[s->ncolp[s->post[c]]]/s->pK;if(z>1.)z=1.;scale[a]=scale[a]*(1.+s->pA*pow(z,s->gmaxp));if(s->pg2){I64 q=s->ncolp[s->post[c]];int h=s->Lmod>0?s->Lmod:s->L/2;int q0=(q/h)*h;double mx=s->K2>1e-9?s->K2:1e-9;for(int r=q0;r<q0+h;r++)if(s->gtr2[r]>mx)mx=s->gtr2[r];scale[a]=scale[a]*(1.+s->pA2*pow(s->gtr2[q]/mx,s->gm2));}}}}   /* 方位迹（12-14）：注意归一化——按本模态方位迹之峰归一而开 */   /* 毛塞绝对式（2026-12-11 17:50）：意向在等——维到之道放大其 e→b，至多 1+pA */
         else if(any){double mx=s->gtr[0];for(int q=1;q<s->L;q++)if(s->gtr[q]>mx)mx=s->gtr[q];
-          for(int a=0;a<nm;a++){I64 c=m[a];if(s->ebm[c]){double gr=s->gtr[s->ncolp[s->post[c]]]/(mx+1e-6);double ge=s->g0+(1.-s->g0)*pow(gr,s->gmaxp);scale[a]=scale[a]*ge;}}}
+          for(int a=0;a<nm;a++){I64 c=m[a];if(s->ebm[c]==1){double gr=s->gtr[s->ncolp[s->post[c]]]/(mx+1e-6);double ge=s->g0+(1.-s->g0)*pow(gr,s->gmaxp);scale[a]=scale[a]*ge;}}}
       }
       if(s->igate)for(int a=0;a<nm;a++){I64 c=m[a];I64 q=s->igc[c];if(q>=0){double z=s->gI[q]/s->iKg;if(z>1.)z=1.;double ge=s->ig0+(1.-s->ig0)*(z*z);scale[a]=scale[a]*ge;s->pI[q]+=ge;}}
       if(s->rgate){for(int a=0;a<nm;a++){I64 c=m[a];if(s->rgm[c])s->rT[s->igk[s->post[c]]]+=s->wX[c];}
         for(int a=0;a<nm;a++){I64 c=m[a];I64 q=s->rgc[c];if(q>=0){double z=s->rT[q]/s->rKr;scale[a]=scale[a]*(z*z/(1.+z*z));}}}
-      if(s->chan)for(int a=0;a<nm;a++){I64 c=m[a];if(s->cmask[c]){double y=s->yE[s->post[c]]-s->thX;if(y<0)y=0;if(s->cgate){double z;if(s->cgrel){double mx=1e-6;for(int q=0;q<s->L;q++)if(s->gtr[q]>mx)mx=s->gtr[q];z=s->gtr[s->ncolp[s->post[c]]]/mx;}else{z=s->gtr[s->ncolp[s->post[c]]]/s->pK;}if(z>1.)z=1.;y*=s->cg0+(1.-s->cg0)*pow(z,s->gmaxp);}s->wC[c]+=s->etaC*y*(s->wCmax-s->wC[c])/s->wCmax;}}
+      if(s->chan)for(int a=0;a<nm;a++){I64 c=m[a];if(s->cmask[c]){double y=s->yE[s->post[c]]-s->thX;if(y<0)y=0;if(s->cgate){double z;if(s->cgrel){double mx=1e-6;for(int q=0;q<s->L;q++)if(s->gtr[q]>mx)mx=s->gtr[q];z=s->gtr[s->ncolp[s->post[c]]]/mx;}else{z=s->gtr[s->ncolp[s->post[c]]]/s->pK;}if(z>1.)z=1.;y*=s->cg0+(1.-s->cg0)*pow(z,s->gmaxp);}double w0c=s->wC[c];s->wC[c]+=s->etaC*y*(s->wCmax-s->wC[c])/s->wCmax;if(s->wC[c]>s->wCmax)s->wC[c]=s->wCmax;if(s->wC[c]<0.)s->wC[c]=0.;if(s->shunt){I64 q=s->ncolp[s->post[c]];s->colw[q]+=(s->wC[c]-w0c)*s->icnt[q];}}}
       if(s->gate)for(int a=0;a<nm;a++){I64 c=m[a];if(!s->xflow[c])continue;I64 p=s->post[c];double y=s->yE[p]-s->thX;if(y<0)y=0;
+          if(s->cov&&s->covm[c]==255){double yy=s->yE[p]-s->yEbar[p];if(yy<0)yy=0;double w=s->wX[c]+(s->has_em?s->etaX*s->etaXm[c]:s->etaX)*yy*(s->wXmax-s->wX[c])/s->wXmax;if(w<1.)w=1.;s->wX[c]=w;continue;}   /* 12-16 c35 流经减基：到达即前事，后元迹减其均（截 0）——只后元高于常时之遇方深（延时谱线 DLva 用）；缺省无 255 */
+          if(s->cov&&s->covm[c]>=200){double xp=s->yS[s->pre[c]]-s->yEbar[s->pre[c]]-0.01*(double)(s->covm[c]-200);if(xp<0)xp=0;double yy=s->yS[p]-s->yEbar[p];double w=s->wX[c]+(s->has_em?s->etaX*s->etaXm[c]:s->etaX)*yy*xp*(s->wXmax-s->wX[c])/s->wXmax;if(w<1.)w=1.;s->wX[c]=w;continue;}   /* 12-15 c30t 时间容与：共变律以慢迹 yS（τS）计，量率之共现而非 20 ms 放电同步 */
+          if(s->cov&&s->covm[c]>=100){double xp=s->yE[s->pre[c]]-s->yEbar[s->pre[c]]-0.1*(double)(s->covm[c]-100);if(xp<0)xp=0;double w=s->wX[c]+(s->has_em?s->etaX*s->etaXm[c]:s->etaX)*xp*(s->Zo*s->yE[p]-(s->wX[c]-1.));if(w<1.)w=1.;s->wX[c]=w;continue;}   /* 12-15 c30o outstar：权趋前元在时后元之条件期望（×Zo），P(后|前) */
+          if(s->cov&&s->covm[c]){y=s->yE[p]-s->yEbar[p];{double xp=s->yE[s->pre[c]]-s->yEbar[s->pre[c]]-(s->covm[c]<10?(double)s->covm[c]:0.1*(double)s->covm[c]);   /* 12-15 c29b：covm 兼为前元阈（<10 取其值；≥10 取其十分之一；原皆 1，义不变） */if(xp<0)xp=0;y*=xp;}double w=s->wX[c]+(s->has_em?s->etaX*s->etaXm[c]:s->etaX)*y*(s->wXmax-s->wX[c])/s->wXmax;if(w<1.)w=1.;s->wX[c]=w;continue;}   /* 共变律（12-14，Sejnowski 1977；『同流同迹、异流差分』）：后元活动减其慢均，可负而退至基 1 */
           if(s->igate && s->iax[c]){I64 q=s->igk[p];if(q<0)q=s->igc[c];double pf=s->pI[q]/(s->pI[q]+s->iKp);s->wX[c]+=s->etaX*y*(s->wXmax-s->wX[c])/s->wXmax*pf;}
           else{double F=1.;if(s->has_modsrc){if(s->has_xmod)F=s->xmod[c]?Mof(s,p):1.;else F=Mof(s,p);}
                s->wX[c]+=(s->has_em?s->etaX*s->etaXm[c]:s->etaX)*y*(s->wXmax-s->wX[c])/s->wXmax*F;}}
@@ -110,6 +132,7 @@ int dn_run(Net*s,int nstep,const double*Iext){
       for(int a=0;a<nm;a++){I64 c=m[a];if(s->inh[c])continue;double se=scale[a]*s->Wc[c];I64 p=s->post[c];s->GA[p]+=se;s->GNr[p]+=se;s->GNd[p]+=se;}
       for(int a=0;a<nm;a++){I64 c=m[a];if(!s->inh[c])continue;I64 p=s->post[c];
           if(s->istdp && s->gate && s->irule==1){double y=s->yE[p];double dep=(s->V[p]>s->Vlo)&&(y<s->thI);double sp=(y>=s->thI);double fm=s->has_modsrc?Mof(s,p):1.;
+            if(s->igate && s->iax[c] && s->igc[c]>=0){I64 q=s->igc[c];double z=s->gI[q]/KSOL;if(z>1.)z=1.;fm=z*z;}   /* 12-12 原义回路（重建 12-13）：固化门由当下意向开（母本十四、十五）；只用于 iax 之抑制连接 */
             double w=s->wI[c]+(s->has_im?s->etaF*s->etaIm[c]:s->etaF)*fm*(dep*(s->wImax-s->wI[c])/s->wImax-s->kdI*sp*s->wI[c]/s->wImax);if(w<0.2)w=0.2;if(w>s->wImax)w=s->wImax;s->wI[c]=w;}
           else if(s->istdp && s->gate && s->irule==2){s->wI[c]+=s->etaF*(s->wImax-s->wI[c])/s->wImax*(s->has_modsrc?Mof(s,p):1.);}}
       {double gGK=s->gG*s->K;for(int a=0;a<nm;a++){I64 c=m[a];if(!s->inh[c])continue;s->GG[s->post[c]]+=gGK*scale[a]*s->wI[c];}}
@@ -119,9 +142,18 @@ int dn_run(Net*s,int nstep,const double*Iext){
       s->qn[r]=0;
     }
     if(s->pgate){double e=exp(-dt/s->tauG);for(int q=0;q<s->L;q++)s->gtr[q]*=e;}
+    if(s->pg2){double e=exp(-dt/s->tauG);for(int q=0;q<s->L;q++)s->gtr2[q]*=e;}
     if(s->rgate){double e=exp(-dt/s->tauRT);for(int q=0;q<s->nG;q++)s->rT[q]*=e;}
     if(s->igate){double e=exp(-dt/s->tauIG),e2=exp(-dt/s->tauIP2);for(int q=0;q<s->nG;q++){s->gI[q]*=e;s->pI[q]*=e2;}}
     for(int i=0;i<N;i++)s->yE[i]*=E20;
+    if(s->cov){const double kb=dt/s->tauB;for(int i=0;i<N;i++)s->yEbar[i]+=(s->yE[i]-s->yEbar[i])*kb;}
+    if(s->cov&&s->yS){const double ks=dt/s->tauS;for(int i=0;i<N;i++)s->yS[i]+=(s->yE[i]-s->yS[i])*ks;}
+    /* 12-15 c30 校线前元份额相争（减法归一，Miller&MacKay 1994）：每 1 s，covm≥1 且 pgm≥200 之线，每前元 Σ(wX−1) 越 Sx 则其超量均减于该前元诸活线（截 1）。Sx≤0 关。 */
+    if(s->cov&&s->Sx!=0.&&s->pgate&&(k%(I64)(1000./dt+0.5))==0){static double*acc=0,*inv=0;static int*cnt=0;static int nA=0;if(nA<N){acc=realloc(acc,sizeof(double)*N);inv=realloc(inv,sizeof(double)*N);cnt=realloc(cnt,sizeof(int)*N);nA=N;}
+      const double Sx=fabs(s->Sx);const int rich=s->Sx<0.;   /* c30b：Sx<0 为富者愈富——超量按 1/u 份额分摊（弱者多减） */
+      for(int i=0;i<N;i++){acc[i]=0.;inv[i]=0.;cnt[i]=0;}
+      for(I64 c=0;c<s->M;c++)if(s->covm[c]&&s->pgm[c]>=200){double u=s->wX[c]-1.;if(u>1e-9){acc[s->pre[c]]+=u;inv[s->pre[c]]+=1./u;cnt[s->pre[c]]++;}}
+      for(I64 c=0;c<s->M;c++)if(s->covm[c]&&s->pgm[c]>=200){I64 p=s->pre[c];if(acc[p]>Sx&&cnt[p]>0){double u=s->wX[c]-1.;if(u>1e-9){double E=acc[p]-Sx;u-=rich?E*(1./u)/inv[p]:E/cnt[p];s->wX[c]=1.+(u>0?u:0.);}}}}
     if(s->nGB){double e=exp(-dt*0.0045);for(int j=0;j<s->nGB;j++){s->Rb[j]*=e;s->Gb[j]+=dt*(0.18*s->Rb[j]-0.034*s->Gb[j]);}}
     if(s->has_modsrc)s->mod*=exp(-dt/s->tauM);
     if(s->has_msheet){double e=exp(-dt/s->tauM);for(int q=0;q<s->nsheet;q++)s->modv[q]*=e;}
@@ -131,7 +163,7 @@ int dn_run(Net*s,int nstep,const double*Iext){
     double*Isyn=s->Isyn;
     {static double*Bn=0,*EX=0,*CA=0;static int nb=0;if(nb<N){Bn=realloc(Bn,sizeof(double)*N);EX=realloc(EX,sizeof(double)*N);CA=realloc(CA,sizeof(double)*N);nb=N;}
      const double*Vv=s->V;
-     #pragma omp simd
+     if(s->vmath)dn_vm(N,Vv,s->dVT,s->ca,s->VT,s->DT,s->nh,Bn,EX,CA);else
      for(int i=0;i<N;i++){Bn[i]=1/(1+exp(-.062*Vv[i])/3.57);double z=(Vv[i]-s->VT-s->dVT[i])/s->DT;z=z>20.?20.:z;EX[i]=exp(z);CA[i]=s->ca[i]>0.?exp(s->nh*log(s->ca[i])):0.;}
      for(int i=0;i<N;i++){double V=Vv[i];Isyn[i]=s->gA*s->GA[i]*V+s->gN*(s->GNd[i]-s->GNr[i])*s->nrm*Bn[i]*V+s->GG[i]*(V-s->Egaba);}
      s->tmp2=EX;s->tmp3=CA;}
@@ -159,6 +191,7 @@ int dn_run(Net*s,int nstep,const double*Iext){
       if(s->has_modsrc && s->srcmark[i])cmod++;
       if(s->has_msheet)for(int q=0;q<s->nsheet;q++)if(s->sheetmark[(size_t)q*N+i])csh[q]++;
       if(s->igate && s->igk[i]>=0)s->gI[s->igk[i]]+=1.;
+      if(s->misk>0.&&s->mcode){I64 q=s->mcode[i];if(q>=0)s->mwin[5*s->L+q]+=1.;}
       int no=(int)(s->outptr[i+1]-s->outptr[i]);
       if(nf+no>s->outcap){while(nf+no>s->outcap)s->outcap*=2;s->outbuf=realloc(s->outbuf,sizeof(I64)*s->outcap);}
       memcpy(s->outbuf+nf,s->outidx+s->outptr[i],sizeof(I64)*no);nf+=no;
@@ -167,6 +200,11 @@ int dn_run(Net*s,int nstep,const double*Iext){
     if(s->has_msheet)for(int q=0;q<s->nsheet;q++)s->modv[q]+=(double)csh[q]/s->sheetlen[q];
     if(nf){qsort(s->outbuf,nf,sizeof(I64),cmpI);
       for(int a=0;a<nf;a++){I64 c=s->outbuf[a];I64 kk=(I64)rint((t+s->dl[c])/dt);qpush(s,kk,c);}}
+    if(s->misk>0.&&s->mcode){double*W=s->mwin;int L2=s->L,h=s->Lmod>0?s->Lmod:L2/2;double*cur=W+5*L2;W[6*L2+1]+=dt;
+      if(W[6*L2+1]>=20.-1e-9){W[6*L2+1]=0.;int p=(int)W[6*L2];memcpy(W+(size_t)p*L2,cur,sizeof(double)*L2);memset(cur,0,sizeof(double)*L2);W[6*L2]=(double)((p+1)%5);
+        double S2[160];int Lm=L2>160?160:L2;for(int q=0;q<Lm;q++){double a=0;for(int r=0;r<5;r++)a+=W[(size_t)r*L2+q];S2[q]=a;}
+        int am[2];double cm[2];for(int z=0;z<2;z++){int o=z*h;double best=-1,bc=-1;int ai=0;for(int q=0;q<h;q++){double v=S2[o+q];if(v>best){best=v;ai=q;}double c3=v+(q>0?S2[o+q-1]:0)+(q<h-1?S2[o+q+1]:0);if(c3>bc)bc=c3;}am[z]=ai;cm[z]=bc;}
+        if(cm[0]>=s->misth&&cm[1]>=s->misth&&s->igate){double d=fabs((double)(am[0]-am[1]));double m=(d>10.?10.:d)/10.;if(m>0.)s->gI[1]+=s->misk*m;}}}
     s->t+=dt;s->kabs++;
   }
   _mm_setcsr(csr0);
