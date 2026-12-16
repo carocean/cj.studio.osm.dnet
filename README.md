@@ -6,7 +6,14 @@ English · [简体中文](README.zh-CN.md)
 
 This repository ports the `net_red3` network model to an event-driven C kernel and retains the Python interface, reference model, and historical kernels. Its scope is to reduce the computational cost of neural-field experiments. Self-manifesting circuits and perceptual experience lie outside the results established by this release.
 
-## Performance and engineering significance
+## What's new in 0.2 (c37)
+
+- **Faster neuron updates.** c37 uses glibc libmvec to vectorize the exp/log calculations for `Bn`, `EX`, and `CA`. The original cjm2-v26 upgrade report records **73.2 s → 50.6 s (1.45×)** for 20 simulated seconds on a snapshot with 2,304 neurons and 65,502 connections, with matching spike hashes and `wX` sums.
+- **More field controls.** The upgrade includes intent-share gating and presynaptic normalization (c29–c30), mismatch gating and mismatch-driven gaze (c33–c34), baseline-subtracted activity for flow-dependent strengthening (c35), and configurable modality segment length `Lmod` (c36). The experimental controls are opt-in.
+- **Build and compare.** Rebuild with `make check` or `./build.sh`. Vector math is enabled by default. Use `DVMATH=0` to run the scalar path and `bench_equiv.py` to compare the two on the same snapshot. The current build targets x86-64 Linux with GCC 9+ and glibc/libmvec.
+- **Integration results.** Both build commands passed. In a synthetic network with 114 neurons, the scalar and vector runs produced the same 650 spikes and the same `wX` sum. The original cjm2-v26 snapshot is required to reproduce the reported speedup. [Full upgrade and benchmark notes](docs/C37.md)
+
+## Historical benchmark against the other backends
 
 Historical combined-field benchmark (see [original notes](README.original.md)):
 
@@ -23,8 +30,6 @@ The main optimizations are postsynaptic aggregation of linear conductance kernel
 For a projected 60 simulated seconds at these rates, Python would take about 3 h 20 min, earlier C 1 h 40 min, and dnet 5 min 42 s. These are linear extrapolations, not additional benchmarks. This reduction can make repeated neural-field experiments much more practical.
 
 **Validation boundary:** these are historical measurements, not independently reproduced 0.1 benchmarks; hardware, field size and detailed benchmark protocol are not specified in the original notes. The current backend supports only `plastic=False`; the speedup does not establish performance or equivalence for full plasticity or autonomous circuit learning. See [validation and limitations](docs/VALIDATION.md).
-
-The c37 package reports a **1.45×** speedup on a separate cjm2-v26 snapshot with matching spike hashes and weight sums. See the [c37 technical notes](docs/C37.md) for the workload, compiler requirements, and reproduction command.
 
 ## Quick start
 
