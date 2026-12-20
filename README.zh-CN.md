@@ -6,6 +6,8 @@
 
 本仓将 `net_red3` 网络档迁移到 C 事件驱动计算内核，保留 Python 接口、参考模型和历代内核。目标是降低神经场实验计算成本，而非宣称已实现自显回路或感知经验。
 
+研究背景：[自显论官网 · 自显论研究门户](https://carocean.github.io/zh/) · [English research website](https://carocean.github.io/)。
+
 ## 0.2（c37）升级了什么
 
 - **神经元运算提速。** c37 通过 glibc 的 libmvec 向量化 `Bn`、`EX`、`CA` 的 exp/log。升级包在含 2,304 个神经元、65,502 条连接的 cjm2-v26 快照上报告，模拟 20 秒的墙钟时间从 **73.2 秒降到 50.6 秒（约 1.45 倍）**，脉冲哈希和 `wX` 总和一致。
