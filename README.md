@@ -6,6 +6,8 @@ English · [简体中文](README.zh-CN.md)
 
 This repository ports the `net_red3` network model to an event-driven C kernel and retains the Python interface, reference model, and historical kernels. Its scope is to reduce the computational cost of neural-field experiments. Self-manifesting circuits and perceptual experience lie outside the results established by this release.
 
+Research context: [On Self-Manifestation — Official Research Website](https://carocean.github.io/) · [自显论研究门户](https://carocean.github.io/zh/).
+
 ## What's new in 0.2 (c37)
 
 - **Faster neuron updates.** c37 uses glibc libmvec to vectorize the exp/log calculations for `Bn`, `EX`, and `CA`. The original cjm2-v26 upgrade report records **73.2 s → 50.6 s (1.45×)** for 20 simulated seconds on a snapshot with 2,304 neurons and 65,502 connections, with matching spike hashes and `wX` sums.
